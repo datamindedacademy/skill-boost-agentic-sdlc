@@ -1,0 +1,6 @@
+@use "@/styles/globals";
+
+.pagination {
+    margin-top: 0 !important;
+    margin-bottom: globals.$spacing-regular !important;
+}

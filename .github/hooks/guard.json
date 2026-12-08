@@ -1,0 +1,12 @@
+{
+  "version": 1,
+  "hooks": {
+    "PreToolUse": [
+      {
+        "type": "command",
+        "bash": "CLAUDE_PROJECT_DIR=\"$(git rev-parse --show-toplevel)\" python3 \"$(git rev-parse --show-toplevel)/.claude/hooks/guard.py\"",
+        "timeoutSec": 20
+      }
+    ]
+  }
+}

@@ -1,0 +1,15 @@
+@use "@/styles/globals";
+
+.avatar {
+    width: globals.$nav-avatar-size;
+    min-width: globals.$nav-avatar-size;
+    height: globals.$nav-avatar-size;
+    min-height: globals.$nav-avatar-size;
+}
+
+.user-info {
+    width: 100%;
+    display: flex;
+    flex-direction: column;
+    gap: globals.$column-gap-xxs;
+}

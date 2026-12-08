@@ -1,0 +1,11 @@
+@use "@/styles/globals";
+
+.form-container {
+    @extend .container;
+    gap: globals.$spacing-l;
+}
+
+.radio-button-container {
+    display: flex;
+    gap: globals.$spacing-m;
+}

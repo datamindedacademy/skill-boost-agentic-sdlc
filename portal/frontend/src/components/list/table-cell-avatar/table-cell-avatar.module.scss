@@ -1,0 +1,11 @@
+@use "@/styles/globals";
+
+.avatar-container {
+    width: 100%;
+    align-items: center;
+    gap: globals.$column-gap-regular;
+}
+
+.popover-content {
+    max-width: globals.$popover-max-width;
+}

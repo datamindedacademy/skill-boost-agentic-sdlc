@@ -1,0 +1,106 @@
+import { CloseOutlined, EditOutlined, SaveOutlined } from '@ant-design/icons';
+import { Button, Flex, Form, type FormProps, Input, Skeleton, Space, Typography } from 'antd';
+import { useState } from 'react';
+import { useTranslation } from 'react-i18next';
+import {
+    type ThemeSettings,
+    useGetThemeSettingsQuery,
+    useUpdateThemeSettingsMutation,
+} from '@/store/api/services/generated/configurationThemeSettingsApi.ts';
+import { dispatchMessage } from '@/utils/feedback.ts';
+import styles from './theme-form.module.scss';
+
+export function ThemeSettingsForm() {
+    const { t } = useTranslation();
+    const { data, isFetching } = useGetThemeSettingsQuery();
+    const [updateThemeSettings, { isLoading: isUpdating }] = useUpdateThemeSettingsMutation();
+    const [form] = Form.useForm<ThemeSettings>();
+    const [canEditForm, setCanEditForm] = useState(false);
+
+    const isLoading = isFetching || isUpdating;
+
+    const onSubmit: FormProps<ThemeSettings>['onFinish'] = async (values) => {
+        try {
+            updateThemeSettings(values);
+            setCanEditForm(false);
+            dispatchMessage({ content: t('Settings updated successfully'), type: 'success' });
+        } catch (_) {
+            form.resetFields();
+            setCanEditForm(false);
+            dispatchMessage({ content: t('Failed to update settings'), type: 'error' });
+        }
+    };
+
+    const handleCancel = () => {
+        form.resetFields();
+        setCanEditForm(false);
+    };
+
+    const handleSave = () => {
+        form.validateFields({ validateOnly: true })
+            .then(() => {
+                form.submit();
+            })
+            .catch(() => dispatchMessage({ content: t('Please check for invalid form fields'), type: 'info' }));
+    };
+
+    const handleEdit = () => {
+        setCanEditForm(true);
+    };
+
+    const onSubmitFailed: FormProps<ThemeSettings>['onFinishFailed'] = () => {
+        dispatchMessage({ content: t('Please check for invalid form fields'), type: 'info' });
+    };
+
+    if (!data) {
+        return <Skeleton active />;
+    }
+
+    return (
+        <Flex vertical className={styles.container}>
+            <Flex className={styles.globalSettingsHeader}>
+                <Typography.Title level={3}>{t('Theme Customisation')}</Typography.Title>
+                <Space>
+                    {canEditForm ? (
+                        <>
+                            <Button type="primary" icon={<SaveOutlined />} onClick={handleSave}>
+                                {t('Save')}
+                            </Button>
+                            <Button icon={<CloseOutlined />} onClick={handleCancel}>
+                                {t('Cancel')}
+                            </Button>
+                        </>
+                    ) : (
+                        <Button type="default" icon={<EditOutlined />} onClick={handleEdit}>
+                            {t('Edit')}
+                        </Button>
+                    )}
+                </Space>
+            </Flex>
+            <Form
+                form={form}
+                layout="vertical"
+                onFinish={onSubmit}
+                onFinishFailed={onSubmitFailed}
+                autoComplete="off"
+                labelWrap
+                disabled={isLoading || !canEditForm}
+                initialValues={data}
+            >
+                <Form.Item
+                    name="portal_name"
+                    label={t('Portal Name')}
+                    tooltip={t('The name of the Data Product Portal')}
+                    rules={[
+                        {
+                            required: true,
+                            message: t('Please provide the name for your Data Product Portal'),
+                        },
+                    ]}
+                >
+                    <Input onPressEnter={(e) => e.preventDefault()} />
+                </Form.Item>
+            </Form>
+        </Flex>
+    );
+}

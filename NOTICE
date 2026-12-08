@@ -1,0 +1,10 @@
+This repository contains a snapshot of Data Product Portal
+(https://github.com/conveyordata/data-product-portal), in portal/, at commit
+e865ce20bf3f4ffd5c0b40966bb5485f314f916c, without its git history.
+
+Data Product Portal is Copyright Conveyor (Data Minded) and its contributors,
+licensed under the Apache License, Version 2.0 (see LICENSE and
+portal/LICENSE.md). Changes to the snapshot are listed in trainer/TRAINER.md.
+
+The exercise tooling around it (course/, .claude/, .github/hooks/,
+.devcontainer/) is adapted from Data Minded's agentic-sdlc course.

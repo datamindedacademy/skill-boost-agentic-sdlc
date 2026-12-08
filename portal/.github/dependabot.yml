@@ -1,0 +1,84 @@
+version: 2
+updates:
+  - package-ecosystem: "gomod"
+    directory: "/cli/golang"
+    schedule:
+      interval: "daily"
+    open-pull-requests-limit: 10
+    groups:
+      docker:
+        patterns:
+          - "github.com/docker/*"
+      aws-sdk-go:
+        patterns:
+          - "github.com/aws/aws-sdk-*"
+          - "github.com/aws/smithy-go"
+
+  - package-ecosystem: "npm"
+    directory: "/frontend"
+    schedule:
+      interval: "daily"
+    open-pull-requests-limit: 10
+    groups:
+      react:
+        patterns:
+          - "react"
+          - "react-dom"
+      i18n:
+        patterns:
+          - "i18next"
+          - "i18next-*"
+          - "react-i18next"
+      vite:
+        patterns:
+          - "vite"
+          - "vite-plugin-*"
+          - "@vitejs/*"
+      tiptap:
+        patterns:
+          - "@tiptap/*"
+      types:
+        patterns:
+          - "@types/*"
+      aws-sdk-js:
+        patterns:
+          - "@aws-sdk/*"
+
+  - package-ecosystem: "npm"
+    directory: "/docs"
+    schedule:
+      interval: "daily"
+    open-pull-requests-limit: 10
+    groups:
+      docusaurus:
+        patterns:
+          - "@docusaurus/*"
+      react:
+        patterns:
+          - "react"
+          - "react-dom"
+
+  - package-ecosystem: "pip"
+    directory: "/backend"
+    schedule:
+      interval: "daily"
+    open-pull-requests-limit: 10
+
+  - package-ecosystem: "docker"
+    directory: "/"
+    schedule:
+      interval: "daily"
+    open-pull-requests-limit: 10
+
+  - package-ecosystem: "github-actions"
+    directory: "/.github/workflows"
+    schedule:
+      interval: "daily"
+    open-pull-requests-limit: 10
+    groups:
+      actions-deps:
+        patterns:
+          - "*"
+    ignore:
+      - dependency-name: "abatilo/actions-poetry"
+        versions: [ "4.0.0" ]

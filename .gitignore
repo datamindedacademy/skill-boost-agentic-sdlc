@@ -1,0 +1,7 @@
+# Your run: progress and the board are yours, not the repo's
+.skillboost/
+board.jsonl
+board.csv
+BOARD.md
+__pycache__/
+.DS_Store

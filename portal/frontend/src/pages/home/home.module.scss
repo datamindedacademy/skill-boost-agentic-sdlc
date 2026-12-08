@@ -1,0 +1,7 @@
+@use "@/styles/globals";
+
+.container {
+    padding: globals.$container-padding-large;
+    padding-bottom: 0;
+    padding-top: globals.$spacing-regular;
+}

@@ -1,0 +1,36 @@
+@use "@/styles/globals";
+
+.node-container {
+    position: relative;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+}
+
+.node-wrapper {
+    color: red;
+    position: relative;
+    flex-direction: column;
+    justify-content: center;
+    align-items: center;
+}
+
+.node-box {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    text-align: center;
+    border-radius: 8% !important; // 50% forces circular shape
+    background-color: rgba(255, 0, 255, 0.2);
+    border: 2px solid rgba(255, 0, 255, 0.4);
+    transition: all 0.2s ease;
+}
+
+.node-label {
+    text-align: center;
+    width: 100%;
+    color: black;
+    font-size: globals.$font-size-sm;
+    font-weight: bold;
+    margin-bottom: 0 !important;
+}

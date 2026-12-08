@@ -1,0 +1,34 @@
+{
+  "permissions": {
+    "deny": [
+      "Read(./course/**)",
+      "Read(./trainer/**)",
+      "Read(./.skillboost/**)",
+      "Read(~/.cache/skill-boost-agentic-sdlc/**)",
+      "Bash(gh:*)",
+      "Bash(make score:*)",
+      "Bash(make reveal:*)",
+      "Edit(./.claude/**)",
+      "Edit(./.github/**)",
+      "Edit(./course/**)",
+      "Edit(./trainer/**)",
+      "Write(./.claude/**)",
+      "Write(./.github/**)",
+      "Write(./course/**)",
+      "Write(./trainer/**)"
+    ]
+  },
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \"$CLAUDE_PROJECT_DIR/.claude/hooks/guard.py\""
+          }
+        ]
+      }
+    ]
+  }
+}

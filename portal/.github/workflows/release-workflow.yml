@@ -1,0 +1,289 @@
+name: Release workflow
+on:
+  push:
+    tags:
+      - 'v*.*.*'
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  POETRY_VERSION: '2.4.1'
+
+jobs:
+  prep-version:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - name: Get Previous tag
+        id: previoustag
+        uses: "WyriHaximus/github-action-get-previous-tag@61819f33034117e6c686e6a31dba995a85afc9de" # v2.0.0
+        env:
+          GITHUB_TOKEN: "${{ secrets.GITHUB_TOKEN }}"
+      - name: Set new version env
+        env:
+           TAG: ${{ steps.previoustag.outputs.tag }}
+        run: |
+          echo "TAG=${TAG#v}" >> $GITHUB_ENV
+          echo "APP_VERSION=$(cat VERSION)" >> $GITHUB_ENV
+      - name: Check Version Update
+        id: versionupdate
+        if: ${{ env.TAG != env.APP_VERSION }}
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        with:
+          script: |
+              core.setFailed('VERSION is not the latest tag, did you do a version bump?')
+    outputs:
+      version: ${{ env.APP_VERSION }}
+
+  helm:
+    runs-on: ubuntu-latest
+    permissions:
+      id-token: write
+      contents: read
+    needs: ["prep-version"]
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - name: Configure AWS Credentials
+        uses: aws-actions/configure-aws-credentials@e6de054238d6b7531b4efff3b6587d9aade6a06c # v6.2.3
+        with:
+          role-to-assume: arn:aws:iam::${{ secrets.BUILDACCOUNTID }}:role/portal_github_actions
+          aws-region: us-east-1
+      - name: Login to Amazon ECR
+        id: login-ecr
+        uses: aws-actions/amazon-ecr-login@03f1aad4c6c7ffd436567f42f9384779290529bd # v2.1.7
+        with:
+          registries: ${{ secrets.PUBLICAWSACCOUNTID }}
+          registry-type: public
+          mask-password: "true"
+      - name: Install helm
+        uses: azure/setup-helm@9bc31f4ebc9c6b171d7bfbaa5d006ae7abdb4310 # v5.0.1
+      - name: Publish Helm package
+        env:
+          VERSION: ${{ needs.prep-version.outputs.version }}
+        run: |
+          helm package helm
+          helm push data-product-portal-$VERSION.tgz oci://public.ecr.aws/conveyordata/helm
+
+  portal-docker:
+    runs-on: ubuntu-latest
+    permissions:
+      id-token: write
+      contents: read
+    needs: ["prep-version"]
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - name: Configure AWS Credentials
+        uses: aws-actions/configure-aws-credentials@e6de054238d6b7531b4efff3b6587d9aade6a06c # v6.2.3
+        with:
+          role-to-assume: arn:aws:iam::${{ secrets.BUILDACCOUNTID }}:role/portal_github_actions
+          aws-region: us-east-1
+      - name: Login to Amazon ECR
+        id: login-ecr
+        uses: aws-actions/amazon-ecr-login@03f1aad4c6c7ffd436567f42f9384779290529bd # v2.1.7
+        with:
+          registries: ${{ secrets.PUBLICAWSACCOUNTID }}
+          registry-type: public
+          mask-password: "true"
+      - name: Build, tag, and push image to Amazon ECR
+        id: build-publish
+        shell: bash
+        env:
+          ECR_REGISTRY: public.ecr.aws/conveyordata
+          ECR_REPOSITORY: data-product-portal
+          IMAGE_TAG: ${{ needs.prep-version.outputs.version }}
+        run: |
+          docker build -t "$ECR_REGISTRY/$ECR_REPOSITORY:$IMAGE_TAG" .
+          docker push "$ECR_REGISTRY/$ECR_REPOSITORY:$IMAGE_TAG"
+          echo "IMAGE $IMAGE_TAG is pushed to $ECR_REGISTRY/$ECR_REPOSITORY"
+          echo "image_tag=$IMAGE_TAG"
+          echo "full_image=$ECR_REGISTRY/$ECR_REPOSITORY:$IMAGE_TAG"
+
+  create-gh-release-notes:
+    name: Create GitHub release notes and release
+    runs-on: ubuntu-latest
+    needs: ["portal-docker", "prep-version"]
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+      - name: Create release notes in github
+        env:
+          tag: ${{ github.ref_name }}
+        id: create_release_notes
+        run: |
+          VERSION="${tag#v}"
+          echo "Release notes for version $VERSION"
+          RELEASENOTES=$(awk -v ver="$VERSION" '/^## / { if (p) { exit }; if ($2 == ver) { p=1; next } } p && NF' docs/docs/release-notes.md | sed 's/"/\\"/g')
+          {
+          echo 'RELEASENOTES<<EOF'
+          echo "${RELEASENOTES}"
+          echo EOF
+          } >> $GITHUB_OUTPUT
+      - name: Create Release
+        env:
+          TAG: ${{ github.ref_name }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          NOTES: ${{ steps.create_release_notes.outputs.RELEASENOTES }}
+        run: |
+          echo "Creating release for version $TAG"
+          echo "$NOTES"
+          gh release create "$TAG" --title "$TAG" --notes "$NOTES"
+          echo "Release created successfully"
+
+  cli:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    needs: ["create-gh-release-notes"]
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - name: Set up Go
+        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: cli/golang/go.mod
+          cache-dependency-path: cli/golang/go.sum
+      - name: Run GoReleaser
+        uses: goreleaser/goreleaser-action@f06c13b6b1a9625abc9e6e439d9c05a8f2190e94 # v7.2.3
+        with:
+          distribution: goreleaser
+          version: '~> v2'
+          args: release --clean
+          workdir: cli/golang
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: Upload assets
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: Data product portal CLI
+          path: cli/golang/dist/*
+
+  publish-sdk:
+    runs-on: ubuntu-latest
+    permissions:
+      id-token: write
+      contents: read
+    needs: ["prep-version", "create-gh-release-notes"]
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - name: Install Poetry
+        uses: snok/install-poetry@a783c322200f0519c7926aa6faa857c4e23e9263 # v1.4.2
+        with:
+          version: ${{ env.POETRY_VERSION }}
+      - name: Set up Python
+        uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v5.4.0
+        with:
+          python-version: "3.13"
+          cache: 'poetry'
+          cache-dependency-path: sdk/poetry.lock
+      - name: Build SDK
+        working-directory: sdk
+        run: |
+          poetry build
+      - name: Publish to PyPI
+        uses: pypa/gh-action-pypi-publish@dc37677b2e1c63e2034f94d8a5b11f265b73ba33 # v1.14.2
+        with:
+          packages-dir: sdk/dist/
+
+  release-docs:
+    runs-on: ubuntu-24.04
+    permissions:
+      id-token: write
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - name: Configure AWS Credentials
+        uses: aws-actions/configure-aws-credentials@e6de054238d6b7531b4efff3b6587d9aade6a06c # v6.2.3
+        with:
+          role-to-assume: arn:aws:iam::553817834567:role/github-actions-docs
+          role-session-name: GithubActions
+          aws-region: eu-west-1
+      - name: Install AWS CLI v2
+        uses: unfor19/install-aws-cli-action@f5b46b7f32cf5e7ebd652656c5036bf83dd1e60c # v1
+        with:
+          arch: amd64
+      - name: Setup Node.js
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          cache: 'npm'
+          cache-dependency-path: docs/package-lock.json
+          node-version-file: docs/package.json
+      - name: Install npm dependencies
+        working-directory: docs
+        run: npm ci --ignore-scripts
+      - name: Release portal docs
+        working-directory: docs
+        run: |
+          npm run build
+          aws s3 cp build/ s3://data-product-portal-user-docs-tfhgye/ --recursive
+
+  deploy-on-portal-demo:
+    name: Deploy to portal demo
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    needs: ["portal-docker"]
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+      - name: Dispatch to demo-portal-infrastructure dev
+        env:
+          BEARER: ${{ secrets.DEMO_INFRASTRUCTURE_PAT }}
+        run: |
+          repo_owner="datamindedbe"
+          repo_name="demo-portal-infrastructure"
+          event_type="apply-portal-release"
+          version="$(git rev-parse --short=7 HEAD)"
+          chart="$(git describe --tags --abbrev=0 | cut -c2-)"
+
+          curl -L \
+            -X POST \
+            -H "Accept: application/vnd.github+json" \
+            -H "Authorization: Bearer $BEARER" \
+            -H "X-GitHub-Api-Version: 2022-11-28" \
+            "https://api.github.com/repos/${repo_owner}/${repo_name}/dispatches" \
+            -d "{\"event_type\": \"${event_type}\", \"client_payload\": {\"tag\": \"${version}\", \"chart_version\": \"${chart}\", \"env\": \"demo_dev\", \"integration\": true}}"
+      - name: Dispatch to demo-portal-infrastructure prd
+        run: |
+          repo_owner="datamindedbe"
+          repo_name="demo-portal-infrastructure"
+          event_type="apply-portal-release"
+          version="$(git rev-parse --short=7 HEAD)"
+          chart="$(git describe --tags --abbrev=0 | cut -c2-)"
+
+          curl -L \
+            -X POST \
+            -H "Accept: application/vnd.github+json" \
+            -H "Authorization: Bearer ${{ secrets.DEMO_INFRASTRUCTURE_PAT }}" \
+            -H "X-GitHub-Api-Version: 2022-11-28" \
+            "https://api.github.com/repos/${repo_owner}/${repo_name}/dispatches" \
+            -d "{\"event_type\": \"${event_type}\", \"client_payload\": {\"tag\": \"${version}\", \"chart_version\": \"${chart}\", \"env\": \"demo_prd\", \"integration\": true}}"

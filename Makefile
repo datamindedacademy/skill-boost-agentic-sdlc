@@ -1,0 +1,60 @@
+# The scorer and its tests need Python 3.11+: uv brings 3.13, whatever python3 the machine has.
+PY := uv run --no-project --python 3.13 python
+
+.PHONY: help setup setup-backend db start test score reveal board baseline trainer seal guard-test course-test
+
+help:
+	@echo "Participants"
+	@echo "  make setup        install the backend (Poetry venv in portal/backend/.venv) and the frontend"
+	@echo "  make db           start Postgres outside the devcontainer (docker, port 5432 or POSTGRES_PORT)"
+	@echo "  make start        start the clock (once, right before you start the task)"
+	@echo "  make test         run Portal's own backend tests"
+	@echo "  make score        score your run (exit your agent first, so its cost is logged)"
+	@echo "  make reveal       after the last score: the bug and PR behind each group, and the failing tests"
+	@echo "  make board        rebuild BOARD.md and board.csv from board.jsonl"
+	@echo "Trainers"
+	@echo "  make trainer      print the trainer notes and the answer key (sealed)"
+	@echo "  make baseline     score start, the Portal team's v1 and the reference from the sealed patches"
+	@echo "  make seal PROBLEMS=path   re-seal course/hidden.tar.gz.enc"
+	@echo "  make guard-test   the guard's tests;  make course-test   every test of the tooling"
+
+setup: setup-backend
+	cd portal/frontend && npm ci --no-audit --no-fund
+
+setup-backend:
+	cd portal/backend && POETRY_VIRTUALENVS_IN_PROJECT=true uvx --python 3.13 poetry==2.4.1 install --with test
+
+db:
+	docker compose -f .devcontainer/compose.yaml up -d --wait db
+
+start:
+	@$(PY) course/score.py start
+
+test:
+	cd portal/backend && .venv/bin/python -m pytest -q -p no:warnings -o env_override_existing_values=0 \
+		--deselect tests/app/search_output_ports/test_router.py::TestOutputPortSearchRouter::test_benchmark_output_ports
+
+score:
+	@$(PY) course/score.py score
+
+reveal:
+	@$(PY) course/score.py reveal
+
+board:
+	@$(PY) course/score.py board
+
+baseline:
+	@$(PY) course/score.py baseline
+
+trainer:
+	@$(PY) course/score.py trainer
+
+seal:
+	@test -n "$(PROBLEMS)" || { echo "PROBLEMS=path/to/problems"; exit 1; }
+	$(PY) course/sealed.py $(PROBLEMS)
+
+guard-test:
+	uvx --python 3.13 pytest -q -p no:cacheprovider course/test_guard.py course/test_guard_review.py
+
+course-test:
+	uvx --python 3.13 pytest -q -p no:cacheprovider course

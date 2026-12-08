@@ -1,0 +1,236 @@
+import copy
+from datetime import datetime, timedelta, timezone
+from typing import Optional, Sequence
+from uuid import UUID
+
+from fastapi import HTTPException, status
+from sqlalchemy import asc, func, or_, select
+from sqlalchemy.orm import Session
+
+from app.authorization.role_assignments.data_product.model import (
+    DataProductRoleAssignment as DataProductRoleAssignmentModel,
+)
+from app.authorization.role_assignments.data_product.schema import (
+    DataProductRoleAssignment,
+    UpdateDataProductRoleAssignment,
+)
+from app.authorization.role_assignments.enums import DecisionStatus
+from app.authorization.roles.model import Role
+from app.authorization.roles.schema import Prototype, Scope
+from app.core.authz import Action
+from app.data_products.model import ensure_data_product_exists
+from app.data_products.status import AbstractDataProductStatus
+from app.database.database import ensure_exists
+from app.users.model import User as UserModel
+from app.users.schema import User
+from app.users.schema_response import (
+    DataProductRoleAssignmentRequest,
+)
+
+
+class RoleAssignmentService:
+    def __init__(self, db: Session) -> None:
+        self.db = db
+
+    def get_assignment(self, id_: UUID) -> DataProductRoleAssignment:
+        return ensure_exists(id_, self.db, DataProductRoleAssignmentModel)
+
+    def list_assignments(
+        self,
+        *,
+        data_product_id: Optional[UUID] = None,
+        user_id: Optional[UUID] = None,
+        role_id: Optional[UUID] = None,
+        decision: Optional[DecisionStatus] = None,
+    ) -> Sequence[DataProductRoleAssignment]:
+        query = select(DataProductRoleAssignmentModel)
+        if data_product_id is not None:
+            query = query.where(
+                DataProductRoleAssignmentModel.data_product_id == data_product_id
+            )
+        if user_id is not None:
+            query = query.where(DataProductRoleAssignmentModel.user_id == user_id)
+        if role_id is not None:
+            query = query.where(DataProductRoleAssignmentModel.role_id == role_id)
+        if decision is not None:
+            query = query.where(DataProductRoleAssignmentModel.decision == decision)
+
+        return self.db.scalars(query).all()
+
+    def create_assignment(
+        self, data_product_id: UUID, role_id: UUID, user_id: UUID, *, actor: User
+    ) -> DataProductRoleAssignment:
+        self.ensure_is_data_product_scope(role_id)
+        dp = ensure_data_product_exists(data_product_id, self.db)
+        if dp.status == AbstractDataProductStatus.DELETING:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail=f"Data product '{dp.name}' is pending deletion and cannot be modified",
+            )
+        existing_assignment = self.db.scalar(
+            select(DataProductRoleAssignmentModel).where(
+                DataProductRoleAssignmentModel.user_id == user_id,
+                DataProductRoleAssignmentModel.data_product_id == data_product_id,
+            )
+        )
+        if existing_assignment:
+            if existing_assignment.decision == DecisionStatus.DENIED:
+                self.db.delete(existing_assignment)
+                self.db.flush()
+            else:
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail=(
+                        "Role assignment already exists for this user and data product."
+                    ),
+                )
+
+        role_assignment = DataProductRoleAssignmentModel(
+            user_id=user_id,
+            role_id=role_id,
+            data_product_id=data_product_id,
+            requested_on=datetime.now(),
+            requested_by_id=actor.id,
+        )
+        self.db.add(role_assignment)
+        self.db.commit()
+        return role_assignment
+
+    def delete_assignment(self, id_: UUID) -> DataProductRoleAssignment:
+        assignment = self.get_assignment(id_)
+        self._guard_against_illegal_owner_removal(assignment)
+
+        result = copy.deepcopy(assignment)
+        self.db.delete(assignment)
+        self.db.commit()
+        return result
+
+    def update_assignment(
+        self, request: UpdateDataProductRoleAssignment, *, actor: User
+    ) -> DataProductRoleAssignment:
+        assignment = self.get_assignment(request.id)
+        self._guard_against_illegal_owner_removal(assignment)
+
+        if (role_id := request.role_id) is not None:
+            self.ensure_is_data_product_scope(role_id)
+            assignment.role_id = role_id
+        if (decision := request.decision) is not None:
+            assignment.decision = decision
+            assignment.decided_on = datetime.now()
+            assignment.decided_by_id = actor.id
+
+        self.db.commit()
+        return assignment
+
+    def ensure_is_data_product_scope(self, role_id: UUID) -> None:
+        role = self.db.get(Role, role_id)
+        if role and role.scope != Scope.DATA_PRODUCT:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Role not found for this scope",
+            )
+
+    def _guard_against_illegal_owner_removal(
+        self, assignment: DataProductRoleAssignment
+    ) -> None:
+        if (
+            assignment.role is not None
+            and assignment.role.prototype == Prototype.OWNER
+            and assignment.decision == DecisionStatus.APPROVED
+            and self._count_owners(assignment.data_product_id) <= 1
+        ):
+            raise HTTPException(
+                status.HTTP_403_FORBIDDEN,
+                "A data product must always be owned by at least one user",
+            )
+
+    def _count_owners(self, data_product_id: UUID) -> int:
+        query = (
+            select(func.count())
+            .select_from(DataProductRoleAssignmentModel)
+            .where(DataProductRoleAssignmentModel.data_product_id == data_product_id)
+            .join(Role)
+            .where(Role.prototype == Prototype.OWNER)
+        )
+        return self.db.scalar(query)
+
+    def get_user_requests(
+        self,
+        user: User,
+        hide_old_inactive: bool,
+    ) -> Sequence[DataProductRoleAssignmentRequest]:
+        query = (
+            select(DataProductRoleAssignmentModel)
+            .filter(
+                DataProductRoleAssignmentModel.user_id == user.id,
+            )
+            .order_by(asc(DataProductRoleAssignmentModel.requested_on))
+        )
+        if hide_old_inactive:
+            thirty_days_ago = datetime.now(timezone.utc) - timedelta(days=30)
+            query = query.where(
+                or_(
+                    DataProductRoleAssignmentModel.decision == DecisionStatus.PENDING,
+                    DataProductRoleAssignmentModel.requested_on >= thirty_days_ago,
+                )
+            )
+        actions = self.db.scalars(query).unique().all()
+        return [
+            DataProductRoleAssignmentRequest.model_validate(action)
+            for action in actions
+        ]
+
+    def get_pending_data_product_role_assignments(
+        self, user: User
+    ) -> Sequence[DataProductRoleAssignmentRequest]:
+        data_product_ids = (
+            select(DataProductRoleAssignmentModel.data_product_id)
+            .where(
+                DataProductRoleAssignmentModel.user_id == user.id,
+                DataProductRoleAssignmentModel.decision == DecisionStatus.APPROVED,
+                Role.permissions.contains(
+                    [Action.DATA_PRODUCT__APPROVE_USER_REQUEST.value]
+                ),
+            )
+            .scalar_subquery()
+        )
+
+        actions = (
+            self.db.scalars(
+                select(DataProductRoleAssignmentModel)
+                .filter(
+                    DataProductRoleAssignmentModel.decision == DecisionStatus.PENDING
+                )
+                .filter(
+                    DataProductRoleAssignmentModel.data_product_id.in_(data_product_ids)
+                )
+                .order_by(asc(DataProductRoleAssignmentModel.requested_on))
+            )
+            .unique()
+            .all()
+        )
+        return [
+            DataProductRoleAssignmentRequest.model_validate(action)
+            for action in actions
+        ]
+
+    def users_with_authz_action(
+        self, data_product_id: UUID, action: Action
+    ) -> Sequence[User]:
+        return (
+            self.db.scalars(
+                select(UserModel)
+                .join(
+                    DataProductRoleAssignmentModel,
+                    DataProductRoleAssignmentModel.user_id == UserModel.id,
+                )
+                .join(Role, DataProductRoleAssignmentModel.role_id == Role.id)
+                .where(
+                    DataProductRoleAssignmentModel.data_product_id == data_product_id,
+                    DataProductRoleAssignmentModel.decision == DecisionStatus.APPROVED,
+                    Role.permissions.contains([action]),
+                )
+            )
+            .unique()
+            .all()
+        )
