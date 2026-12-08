@@ -28,8 +28,10 @@ setup-backend:
 db:
 	docker compose -f .devcontainer/compose.yaml up -d --wait db
 
-# No login (OIDC is off): you start as Jane; the user menu has Switch user. The sample data goes into its own database, data_product_portal, on the
-# first run; `make run RESET=1` loads it again. Ctrl-C stops both; run it again after a backend change.
+# No login (OIDC is off): you start as Jane; the user menu has Switch user. The sample data goes into its own
+# database, data_product_portal, on the first run; `make run RESET=1` loads it again. In a Codespace, port 3000 is made public: a private port answers
+# 401 once the browser's sign-in cookie is stale. It only serves sample data, and the Codespace stops when idle.
+# Ctrl-C stops both; run it again after a backend change.
 POSTGRES_PORT ?= 5432
 RUN_ENV := POSTGRES_SERVER=localhost POSTGRES_PORT=$(POSTGRES_PORT) POSTGRES_USER=postgres POSTGRES_PASSWORD=abc123 \
 	POSTGRES_DB=data_product_portal OIDC_ENABLED=false HOST=http://localhost:5050 LOGGING_DIRECTORY=./logs \
@@ -43,6 +45,8 @@ run:
 	@echo "Open port 3000, not 5050 (in a Codespace: the Ports tab). The API docs are at /api/docs on 3000."
 	trap 'kill 0' INT TERM EXIT; \
 		(cd portal/backend && $(RUN_ENV) .venv/bin/python -m uvicorn app.main:app --port 5050) & \
+		if [ -n "$$CODESPACE_NAME" ]; then (sleep 8; gh codespace ports visibility 3000:public -c "$$CODESPACE_NAME" \
+			>/dev/null 2>&1 || echo "Could not make port 3000 public: set it in the Ports tab.") & fi; \
 		cd portal/frontend && npx vite --config vite.run.config.ts
 
 start:
