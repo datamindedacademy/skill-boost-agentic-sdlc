@@ -14,7 +14,10 @@
   "remoteEnv": { "PATH": "${containerEnv:PATH}:/home/vscode/.local/bin" },
   // Backend venv, frontend packages, the agents, and a warm scb-check.
   "forwardPorts": [3000],
-  "portsAttributes": { "3000": { "label": "Portal" } },
+  "portsAttributes": {
+    "3000": { "label": "Portal", "onAutoForward": "openBrowser" },
+    "5050": { "label": "Portal API (use port 3000)", "onAutoForward": "ignore" }
+  },
   "postCreateCommand": "bash .devcontainer/setup.sh",
   "waitFor": "postCreateCommand",
   "customizations": {

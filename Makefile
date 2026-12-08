@@ -40,7 +40,7 @@ run:
 		"import sys, sqlalchemy_utils as u; from app.database.database import get_url; sys.exit(not u.database_exists(get_url()))"; \
 		then $(RUN_ENV) .venv/bin/python -m app.db_tool init --force sample_data.sql; fi
 	sed "s|API_BASE_URL: '[^']*'|API_BASE_URL: ''|" portal/frontend/config.docker.js > portal/frontend/public/config.js
-	@echo "Open port 3000 (in a Codespace: the Ports tab); the API docs are at /api/docs."
+	@echo "Open port 3000, not 5050 (in a Codespace: the Ports tab). The API docs are at /api/docs on 3000."
 	trap 'kill 0' INT TERM EXIT; \
 		(cd portal/backend && $(RUN_ENV) .venv/bin/python -m uvicorn app.main:app --port 5050) & \
 		cd portal/frontend && npx vite --config vite.run.config.ts
