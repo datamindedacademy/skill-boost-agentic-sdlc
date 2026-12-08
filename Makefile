@@ -1,12 +1,13 @@
 # The scorer and its tests need Python 3.11+: uv brings 3.13, whatever python3 the machine has.
 PY := uv run --no-project --python 3.13 python
 
-.PHONY: help setup setup-backend db start test score reveal board baseline trainer seal guard-test course-test
+.PHONY: help setup setup-backend db run start test score reveal board baseline trainer seal guard-test course-test
 
 help:
 	@echo "Participants"
 	@echo "  make setup        install the backend (Poetry venv in portal/backend/.venv) and the frontend"
 	@echo "  make db           start Postgres outside the devcontainer (docker, port 5432 or POSTGRES_PORT)"
+	@echo "  make run          the Portal with sample data on port 3000; WHO=bob.johnson@pharma.com to be someone else"
 	@echo "  make start        start the clock (once, right before you start the task)"
 	@echo "  make test         run Portal's own backend tests"
 	@echo "  make score        score your run (exit your agent first, so its cost is logged)"
@@ -26,6 +27,24 @@ setup-backend:
 
 db:
 	docker compose -f .devcontainer/compose.yaml up -d --wait db
+
+# No login (OIDC is off): you are WHO. The sample data goes into its own database, data_product_portal, on the
+# first run; `make run RESET=1` loads it again. Ctrl-C stops both; run it again after a backend change.
+WHO ?= jane.researcher@pharma.com
+POSTGRES_PORT ?= 5432
+RUN_ENV := POSTGRES_SERVER=localhost POSTGRES_PORT=$(POSTGRES_PORT) POSTGRES_USER=postgres POSTGRES_PASSWORD=abc123 \
+	POSTGRES_DB=data_product_portal OIDC_ENABLED=false HOST=http://localhost:5050 LOGGING_DIRECTORY=./logs \
+	INFRASTRUCTURE_LAMBDA_ARN= DEFAULT_USERNAME=$(WHO)
+
+run:
+	cd portal/backend && if [ -n "$(RESET)" ] || ! $(RUN_ENV) .venv/bin/python -c \
+		"import sys, sqlalchemy_utils as u; from app.database.database import get_url; sys.exit(not u.database_exists(get_url()))"; \
+		then $(RUN_ENV) .venv/bin/python -m app.db_tool init --force sample_data.sql; fi
+	sed "s|API_BASE_URL: '[^']*'|API_BASE_URL: ''|" portal/frontend/config.docker.js > portal/frontend/public/config.js
+	@echo "Open port 3000 (in a Codespace: the Ports tab). You are $(WHO)."
+	trap 'kill 0' INT TERM EXIT; \
+		(cd portal/backend && $(RUN_ENV) .venv/bin/python -m uvicorn app.main:app --port 5050) & \
+		cd portal/frontend && npx vite --config vite.run.config.ts
 
 start:
 	@$(PY) course/score.py start

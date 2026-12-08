@@ -13,6 +13,8 @@
   "hostRequirements": { "cpus": 4, "memory": "8gb" },
   "remoteEnv": { "PATH": "${containerEnv:PATH}:/home/vscode/.local/bin" },
   // Backend venv, frontend packages, the agents, and a warm scb-check.
+  "forwardPorts": [3000],
+  "portsAttributes": { "3000": { "label": "Portal" } },
   "postCreateCommand": "bash .devcontainer/setup.sh",
   "waitFor": "postCreateCommand",
   "customizations": {

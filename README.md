@@ -96,6 +96,10 @@ It prints:
 
 The frontend counts separately: at the end, show the trainer in the running app that you can set a product hidden when you create it, that the product shows it is hidden, and that someone who may not see it doesn't find it in the list.
 
+To see the app, run `make run` and open port 3000: in a Codespace from the Ports tab, locally at http://localhost:3000.
+There is no login; you are `jane.researcher@pharma.com`. To be someone else, stop it (Ctrl-C) and run
+`make run WHO=bob.johnson@pharma.com`. The sample data stays between runs; `make run RESET=1` loads it fresh.
+
 At the end, `make reveal` shows which real bug each group stands for and which tests you missed.
 
 ## Credits
