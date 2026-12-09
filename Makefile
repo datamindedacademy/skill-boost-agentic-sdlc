@@ -1,5 +1,8 @@
 # The scorer and its tests need Python 3.11+: uv brings 3.13, whatever python3 the machine has.
 PY := uv run --no-project --python 3.13 python
+# The Portal opens an AWS session when it is imported, with your own AWS profile: an expired `aws login` then breaks
+# every test. Nothing in the exercise uses AWS, so it stays off.
+export DISABLED_AWS := true
 
 .PHONY: help setup setup-backend db run start test score reveal board baseline trainer seal guard-test course-test
 
