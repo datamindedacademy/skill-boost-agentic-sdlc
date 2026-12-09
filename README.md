@@ -33,7 +33,7 @@ it skips the repo's hooks and runs without the guard.
 
 ## Pick your lever: skills frameworks
 
-Change one lever at a time: the harness (Claude Code or Copilot CLI), the model, or the skills framework. Install a
+Change one lever at a time: the harness (Claude Code, Copilot CLI, OpenCode or your own), the model, or the skills framework. Install a
 framework for this project only, from the repository root. Each one puts you at different decision points.
 
 | Framework | Install (Claude Code) | Where you decide |
@@ -66,8 +66,9 @@ make start
 - **You stay in the loop.** The agent proposes, you decide. Plan, review, push back, test. Watching it run alone is
   not the exercise.
 - **Any framework.** Plain Claude Code or Copilot CLI, plan mode, your own skills, subagents: your call.
-- **Claude Code or Copilot CLI only.** Those two have the guard hooked in; OpenCode, Codex, Cursor and Gemini CLI
-  don't, so they're not allowed.
+- **Any harness.** Claude Code, Copilot CLI and OpenCode run the guard (OpenCode through `.opencode/plugins/`).
+  Anything else (Codex, Cursor, Gemini CLI, pi, ...) is fine too, on your honour: the guard can't stop it, `make score`
+  can't read its sessions for leaks, and the cost column stays empty. Say what you used: `make score HARNESS=codex`.
 - **No looking it up.** The Portal is open source and its later history holds the answer: no GitHub, no web search
   about the Portal, no peeking in `course/`, `trainer/` or the hidden tests. The guard blocks your agent from these,
   and `make score` checks the session logs afterwards. Rows with a leak are marked on the board.
